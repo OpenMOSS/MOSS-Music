@@ -34,11 +34,26 @@ torch-runtime = [
   "transformers==4.57.1",
 ]
 
+# Apple Silicon (MLX) inference backend — see mlx/README.md.
+# torch/torchaudio/transformers are CPU-only here (used by the shared processor for
+# mel features); the model itself runs on MLX. Numbers in mlx/README.md were produced
+# with mlx==0.31.2 and mlx-lm==0.29.1.
+mlx = [
+  "mlx>=0.31",
+  "mlx-lm>=0.29",
+  "torch>=2.4",
+  "torchaudio>=2.4",
+  "transformers>=4.57",
+]
+
 [project.urls]
 Homepage = "https://github.com/OpenMOSS/MOSS-Music"
 Repository = "https://github.com/OpenMOSS/MOSS-Music"
 
 [tool.setuptools]
 
+# Discover both the core `src` package and the MLX backend package under `mlx/`,
+# so `pip install -e .[mlx]` makes `moss_music_mlx` importable / `-m`-runnable.
 [tool.setuptools.packages.find]
-include = ["src", "src.*"]
+where = [".", "mlx"]
+include = ["src*", "moss_music_mlx*"]

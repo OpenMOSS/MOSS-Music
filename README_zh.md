@@ -6,6 +6,7 @@
 
 <div align="center">
 
+<a href="https://www.moss.cn/models/moss-music"><img src="https://img.shields.io/badge/%E6%A8%A1%E6%80%9D%E6%99%BA%E8%83%BD-Website-blue?logo=internet-explorer" alt="模思智能 Website"></a>
 <a href="https://huggingface.co/OpenMOSS-Team/MOSS-Music-8B-Instruct"><img src="https://img.shields.io/badge/Huggingface-Models-orange?logo=huggingface&amp"></a>
 <!-- <a href="https://modelscope.cn/models/openmoss/MOSS-Music-8B-Instruct"><img src="https://img.shields.io/badge/ModelScope-Models-624AFF?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0xMiAyQzYuNDggMiAyIDYuNDggMiAxMnM0LjQ4IDEwIDEwIDEwIDEwLTQuNDggMTAtMTBTMTcuNTIgMiAxMiAyeiIvPjwvc3ZnPg==&amp"></a> -->
 <img src="https://img.shields.io/badge/Blog-Coming_Soon-blue?logo=internet-explorer&amp">
@@ -20,8 +21,8 @@
   <a href="./README.md">English</a> | <a href="./README_zh.md">简体中文</a>
 </p>
 
-**MOSS-Music** 是由 [MOSI.AI](https://mosi.cn/#hero)、[OpenMOSS 团队](https://www.open-moss.com/)
-与 [上海创智学院](https://www.sii.edu.cn/) 推出的开源 **音乐理解模型**。
+**MOSS-Music** 是由[模思智能](https://www.moss.cn/)、[OpenMOSS](https://openmoss.ai/)
+和[上海创智学院](https://www.sii.edu.cn/)推出的开源 **音乐理解模型**。
 它基于与 [MOSS-Audio](https://github.com/OpenMOSS/MOSS-Audio) 相同的音频 backbone，
 在音乐上进行了专门的 **持续预训练** 和 **监督微调**，面向 **音乐描述、歌词 ASR、
 结构分析、和弦 / 调式 / 节奏推理以及长时音乐问答** 等任务。本次发布共提供
@@ -344,8 +345,8 @@ python app.py
 
 ## 更多信息
 
-- **MOSI.AI**：[https://mosi.cn](https://mosi.cn)
-- **OpenMOSS**：[https://www.open-moss.com](https://www.open-moss.com)
+- **模思智能**：[https://www.moss.cn](https://www.moss.cn/)
+- **OpenMOSS**：[https://openmoss.ai](https://openmoss.ai/)
 - **MOSS-Audio（骨干）**：[https://github.com/OpenMOSS/MOSS-Audio](https://github.com/OpenMOSS/MOSS-Audio)
 - **MOSS-Music 数据流水线**：[https://github.com/wx9songs/MOSS-Music-Data-Pipeline](https://github.com/wx9songs/MOSS-Music-Data-Pipeline)
 
@@ -358,7 +359,7 @@ MOSS-Music 中的模型基于 Apache License 2.0 许可证发布，与 MOSS-Audi
 ```bibtex
 @misc{mossmusic2026,
       title={MOSS-Music Technical Report},
-      author={OpenMOSS Team},
+      author={OpenMOSS},
       year={2026},
       howpublished={\url{https://github.com/OpenMOSS/MOSS-Music}},
       note={GitHub repository}

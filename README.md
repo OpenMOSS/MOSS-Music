@@ -6,6 +6,7 @@
 
 <div align="center">
 
+<a href="https://www.moss-ai.com/models/moss-music"><img src="https://img.shields.io/badge/MOSS%20AI-Website-blue?logo=internet-explorer" alt="MOSS AI Website"></a>
 <a href="https://huggingface.co/OpenMOSS-Team/MOSS-Music-8B-Instruct"><img src="https://img.shields.io/badge/Huggingface-Models-orange?logo=huggingface&amp"></a>
 <!-- <a href="https://modelscope.cn/models/openmoss/MOSS-Music-8B-Instruct"><img src="https://img.shields.io/badge/ModelScope-Models-624AFF?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0xMiAyQzYuNDggMiAyIDYuNDggMiAxMnM0LjQ4IDEwIDEwIDEwIDEwLTQuNDggMTAtMTBTMTcuNTIgMiAxMiAyeiIvPjwvc3ZnPg==&amp"></a> -->
 <img src="https://img.shields.io/badge/Blog-Coming_Soon-blue?logo=internet-explorer&amp">
@@ -21,8 +22,8 @@
 </p>
 
 **MOSS-Music** is an open-source **music understanding model** from
-[MOSI.AI](https://mosi.cn/#hero), the [OpenMOSS team](https://www.open-moss.com/),
-and [Shanghai Innovation Institute](https://www.sii.edu.cn/). Built on the same
+[MOSS AI](https://www.moss-ai.com/), [OpenMOSS](https://openmoss.ai/),
+and the [Shanghai Innovation Institute (SII)](https://www.sii.edu.cn/). Built on the same
 audio backbone as [MOSS-Audio](https://github.com/OpenMOSS/MOSS-Audio),
 MOSS-Music is further specialised on music via dedicated continual pre-training
 and supervised fine-tuning — targeting **musical captioning, lyrics ASR,
@@ -388,8 +389,8 @@ and the default model ID via `MOSS_MUSIC_MODEL_ID`.
 
 ## More Information
 
-- **MOSI.AI**: [https://mosi.cn](https://mosi.cn)
-- **OpenMOSS**: [https://www.open-moss.com](https://www.open-moss.com)
+- **MOSS AI**: [https://www.moss-ai.com](https://www.moss-ai.com/)
+- **OpenMOSS**: [https://openmoss.ai](https://openmoss.ai/)
 - **MOSS-Audio (backbone)**: [https://github.com/OpenMOSS/MOSS-Audio](https://github.com/OpenMOSS/MOSS-Audio)
 - **MOSS-Music Data Pipeline**: [https://github.com/wx9songs/MOSS-Music-Data-Pipeline](https://github.com/wx9songs/MOSS-Music-Data-Pipeline)
 
@@ -402,7 +403,7 @@ Models in MOSS-Music are licensed under the Apache License 2.0.
 ```bibtex
 @misc{mossmusic2026,
       title={MOSS-Music Technical Report},
-      author={OpenMOSS Team},
+      author={OpenMOSS},
       year={2026},
       howpublished={\url{https://github.com/OpenMOSS/MOSS-Music}},
       note={GitHub repository}

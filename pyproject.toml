@@ -9,7 +9,7 @@ description = "MOSS-Music: Open-source music understanding model built on the MO
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
-authors = [{ name = "OpenMOSS Team" }]
+authors = [{ name = "OpenMOSS" }]
 dependencies = [
   "safetensors>=0.4.0",
   "numpy>=2.0",

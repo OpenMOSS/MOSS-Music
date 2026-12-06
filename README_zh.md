@@ -263,8 +263,6 @@ MOSS-Music 支持和弦转录与带时间戳和弦转录，能够输出随时间
 
 我们建议使用 Python 3.12 和 Conda 环境部署。
 
-#### 推荐配置
-
 ```bash
 git clone https://github.com/OpenMOSS/MOSS-Music.git
 cd MOSS-Music
@@ -273,16 +271,148 @@ conda create -n moss-music python=3.12 -y
 conda activate moss-music
 
 conda install -c conda-forge "ffmpeg=7" -y
-pip install --extra-index-url https://download.pytorch.org/whl/cu128 -e ".[torch-runtime]"
 ```
 
-#### 可选：FlashAttention 2
+然后根据你的硬件安装对应的 extra。每个 extra 只决定 pip 可以安装哪些 torch 包，同一条命令里仍需给出对应的 `--extra-index-url`。如果下面的索引地址或版本已经过期，以 [pytorch.org/get-started/locally](https://pytorch.org/get-started/locally/) 为准。
 
-如果你的 GPU 支持 FlashAttention 2，可以把最后一条安装命令替换为：
+#### 手动安装 torch（不使用 extra）
+
+extra 只是写法上的便利：裸装 `pip install -e .` 不会安装任何 torch，你可以先按 PyTorch 官方命令手动装好 torch，再安装本包。至少需要版本匹配、来自同一索引的 `torch` + `torchaudio` + `accelerate`（`moss-music` 不需要 `torchvision`；`torchcodec` 可选，没有它会自动回退到 ffmpeg 解码）。按当前 PyTorch 文档，例如：
 
 ```bash
-pip install --extra-index-url https://download.pytorch.org/whl/cu128 -e ".[torch-runtime,flash-attn]"
+# NVIDIA
+pip3 install torch torchaudio --index-url https://download.pytorch.org/whl/cu134
+# AMD
+pip3 install torch torchaudio --index-url https://download.pytorch.org/whl/rocm10.0
+
+pip install accelerate
+pip install -e .
 ```
+
+#### NVIDIA GPU
+
+```bash
+pip install --extra-index-url https://download.pytorch.org/whl/cu128 -e ".[nvidia]"
+```
+
+可选 FlashAttention 2（仅 NVIDIA，存在时自动启用）：
+
+```bash
+pip install --extra-index-url https://download.pytorch.org/whl/cu128 -e ".[nvidia,flash-attn]"
+```
+
+验证：`python -c "import torch; print(torch.cuda.get_device_name(0))"`
+
+#### AMD GPU（ROCm）
+
+ROCm 索引没有提供 `torchcodec` 构建，因此 `rocm` extra 只安装 `torch` + `torchaudio`；音频解码走 ffmpeg（无论如何都需要安装，见下）。
+
+```bash
+pip install --extra-index-url https://download.pytorch.org/whl/rocm10.0 -e ".[rocm]"
+```
+
+验证：`python -c "import torch; print(torch.cuda.get_device_name(0), torch.__version__)"`
+
+#### Intel GPU（XPU）
+
+```bash
+pip install --extra-index-url https://download.pytorch.org/whl/xpu -e ".[xpu]"
+```
+
+这会安装 XPU 专用的解码包 `torchcodec-xpu`。XPU 支持细节见 [torchlib-xpu](https://github.com/intel/torchlib-xpu)，以及 [torchcodec](https://github.com/meta-pytorch/torchcodec) 关于 Intel GPU 的说明。
+
+验证：`python -c "import torch; print(torch.xpu.is_available())"`
+
+#### 仅 CPU
+
+```bash
+pip install -e ".[cpu]"
+```
+
+CPU 推理使用 float32（加速卡用 bfloat16），速度慢得多，仅作为兜底和冒烟测试。
+
+#### 选择设备
+
+默认自动检测设备（`cuda` → `xpu` → `cpu`）。如需固定某块 GPU 或强制使用 CPU，设置 `MOSS_MUSIC_DEVICE`——可以是任何单设备字符串，如 `cuda:1`、`xpu:0` 或 `cpu`：
+
+```bash
+MOSS_MUSIC_DEVICE=cuda:1 python app.py
+MOSS_MUSIC_DEVICE=cpu python infer.py
+```
+
+库调用：
+
+```python
+MossMusicHFInference("OpenMOSS-Team/MOSS-Music-8B-Instruct", device="cuda:1")
+```
+
+不支持多 GPU 分片（`device_map="auto"`）；一个进程只用一个设备。
+
+#### 显存不足的 GPU（16GB 左右）
+
+8B 权重仅 bf16 就约 16GB，完整歌曲推理需要的显存超过 16GB。用 `quant` extra 开启权重量化（与平台 extra 组合使用）：
+
+```bash
+pip install --extra-index-url https://download.pytorch.org/whl/rocm10.0 -e ".[rocm,quant]"
+MOSS_MUSIC_QUANT=int8 python infer.py
+```
+
+`int8` 把权重减半到约 8GB，精度损失很小；`MOSS_MUSIC_QUANT=int4`（约 4.5GB）也可接受，但精度下降明显。库调用同样支持（`MossMusicHFInference(..., quant="int8")`），Gradio 应用只能用环境变量。如果显存还是不够，可以截短输入（例如只取前 60 秒：`ffmpeg -i song.mp3 -t 60 excerpt.mp3`）并调小 `max_new_tokens` 做冒烟测试。
+
+量化后仍然 OOM（在 ROCm 上，GPU 侧 OOM 会直接杀掉进程，没有 traceback）？可以限制 GPU 显存，把超出的层 spill 到内存——仍然是单 GPU + CPU 兜底，不是多 GPU：
+
+```bash
+MOSS_MUSIC_QUANT=int8 MOSS_MUSIC_MAX_GPU_GB=12 python infer.py
+```
+
+这会切换到 `device_map="auto"` 并设置 `max_memory={0: "12GB", "cpu": ...}`。`MOSS_MUSIC_MAX_CPU_GB` 限制兜底内存（默认为主机内存减 2GB）。
+
+##### 库调用
+
+```python
+MossMusicHFInference(..., quant="int8", max_gpu_gb=12)
+```
+
+spill 只损失速度，不损失精度。目前仅支持 CUDA（含 NVIDIA 与 ROCm）；其他设备会忽略该限制。
+
+##### 日志过多
+
+量化期间 `will be cast from torch.bfloat16 to float16` 这条信息可能被重复打印很多次。这是 bitsandbytes 在告诉你 LLM.int8() 内部按 fp16 计算；因为我们用 bf16 做计算，这是预期的，无害。用以下方式关闭：
+
+```bash
+MOSS_MUSIC_LOG_LEVEL=ERROR python infer.py
+```
+
+Python 代码：`MossMusicHFInference(..., log_level="ERROR")`。
+
+#### ffmpeg（必需的系统依赖）
+
+音频解码（MP3 输入、`app.py` 的媒体转换）要求 `PATH` 里有 `ffmpeg` 可执行文件——它永远不会随 wheel 打包。安装后检查：
+
+```bash
+# conda / Ubuntu-Debian / macOS / Windows（四选一）
+conda install -c conda-forge "ffmpeg=7" -y
+# sudo apt install ffmpeg
+# brew install ffmpeg
+# winget install ffmpeg
+ffmpeg -version
+```
+
+#### soundfile / libsndfile（仅 sglang 需要，核心不需要）
+
+核心 `moss-music` **不**需要 `soundfile`/`libsndfile`。只有仓库内 vendor 的 `sglang/` serving 目录用到它们，且不在 wheel 里。如果你要跑本仓库的 `sglang`，再安装 `soundfile`（`pip install soundfile`）与系统库（`apt install libsndfile1` / `conda install -c conda-forge libsndfile` / `brew install libsndfile`）。
+
+#### 本地构建 wheel
+
+```bash
+pip install build
+python -m build --wheel
+pip install dist/moss_music-*.whl[rocm]  # 仍需加上对应的 --extra-index-url
+```
+
+上面的 `[rocm]` extra 是可选的：裸装 `pip install dist/moss_music-*.whl` 不会安装 torch，你可以先按上面的手动方式装好 torch 栈——见[手动安装 torch](#手动安装-torch不使用-extra)。
+
+完整流程（前置条件、各加速卡安装、验证、排错）见 [BUILD.md](BUILD.md)。
 
 ### SGLang 服务
 
@@ -341,7 +471,15 @@ python app.py
 ```
 
 可通过 `MOSS_MUSIC_SERVER_NAME` / `MOSS_MUSIC_SERVER_PORT` 环境变量覆盖
-监听地址与端口，并通过 `MOSS_MUSIC_MODEL_ID` 覆盖默认模型。
+监听地址与端口，并通过 `MOSS_MUSIC_MODEL_ID` 覆盖默认模型，通过
+`MOSS_MUSIC_DEVICE` 指定设备（见[选择设备](#选择设备)）。Gradio 同样支持
+量化相关环境变量——`MOSS_MUSIC_QUANT=int8`（需要 `quant` extra）、
+`MOSS_MUSIC_MAX_GPU_GB` / `MOSS_MUSIC_MAX_CPU_GB` 与
+`MOSS_MUSIC_LOG_LEVEL`（见[显存不足的 GPU](#显存不足的-gpu16gb-左右)）：
+
+```bash
+MOSS_MUSIC_QUANT=int8 MOSS_MUSIC_MAX_GPU_GB=12 python app.py
+```
 
 ## 更多信息
 

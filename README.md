@@ -300,9 +300,7 @@ cases. Detailed benchmark results will be added soon.
 ### Environment Setup
 
 We recommend Python 3.12 with a clean Conda environment. The commands below
-are enough for local inference.
-
-#### Recommended setup
+are enough for local inference:
 
 ```bash
 git clone https://github.com/OpenMOSS/MOSS-Music.git
@@ -312,17 +310,188 @@ conda create -n moss-music python=3.12 -y
 conda activate moss-music
 
 conda install -c conda-forge "ffmpeg=7" -y
-pip install --extra-index-url https://download.pytorch.org/whl/cu128 -e ".[torch-runtime]"
 ```
 
-#### Optional: FlashAttention 2
+Then install the package with the extra matching your hardware. Each extra
+only selects *which* torch packages pip may install — the matching
+`--extra-index-url` is still required on the same command. If an index URL or
+version below has moved on, [pytorch.org/get-started/locally](https://pytorch.org/get-started/locally/)
+is the source of truth.
 
-If your GPU supports FlashAttention 2, you can replace the last install
-command with:
+#### Installing torch manually (without extras)
+
+The extras are only a convenience spelling: a bare `pip install -e .` pulls
+no torch at all, so you can install the torch stack yourself first — using
+the official PyTorch commands — and then install the package. You need at
+minimum `torch` + `torchaudio` + `accelerate` with matching versions from one
+index (`torchvision` is not required by `moss-music`; `torchcodec` is
+optional — audio decode falls back to ffmpeg without it). Per the current
+PyTorch documentation, for example:
 
 ```bash
-pip install --extra-index-url https://download.pytorch.org/whl/cu128 -e ".[torch-runtime,flash-attn]"
+# NVIDIA
+pip3 install torch torchaudio --index-url https://download.pytorch.org/whl/cu134
+# AMD
+pip3 install torch torchaudio --index-url https://download.pytorch.org/whl/rocm10.0
+
+pip install accelerate
+pip install -e .
 ```
+
+#### NVIDIA GPU
+
+```bash
+pip install --extra-index-url https://download.pytorch.org/whl/cu128 -e ".[nvidia]"
+```
+
+Optional FlashAttention 2 (NVIDIA only, enabled automatically when importable):
+
+```bash
+pip install --extra-index-url https://download.pytorch.org/whl/cu128 -e ".[nvidia,flash-attn]"
+```
+
+Verify: `python -c "import torch; print(torch.cuda.get_device_name(0))"`
+
+#### AMD GPU (ROCm)
+
+The ROCm index ships no `torchcodec` build, so the `rocm` extra installs
+`torch` + `torchaudio` only; audio decoding is handled by ffmpeg (required
+below regardless).
+
+```bash
+pip install --extra-index-url https://download.pytorch.org/whl/rocm10.0 -e ".[rocm]"
+```
+
+Verify: `python -c "import torch; print(torch.cuda.get_device_name(0), torch.__version__)"`
+
+#### Intel GPU (XPU)
+
+```bash
+pip install --extra-index-url https://download.pytorch.org/whl/xpu -e ".[xpu]"
+```
+
+This installs the XPU-named codec package `torchcodec-xpu`. For XPU support
+details see [torchlib-xpu](https://github.com/intel/torchlib-xpu) and the
+[torchcodec](https://github.com/meta-pytorch/torchcodec) notes on Intel GPUs.
+
+Verify: `python -c "import torch; print(torch.xpu.is_available())"`
+
+#### CPU only
+
+```bash
+pip install -e ".[cpu]"
+```
+
+CPU inference uses float32 (accelerators use bfloat16) and is much slower;
+it is intended as a fallback and smoke-test target.
+
+#### Selecting the device
+
+The device is auto-detected (`cuda` → `xpu` → `cpu`). To pin a specific GPU
+or force CPU, set `MOSS_MUSIC_DEVICE` — accepted values are any single-device
+string such as `cuda:1`, `xpu:0`, or `cpu`:
+
+```bash
+MOSS_MUSIC_DEVICE=cuda:0 python app.py
+MOSS_MUSIC_DEVICE=cpu python infer.py
+```
+
+#### Library use
+
+```python
+MossMusicHFInference("OpenMOSS-Team/MOSS-Music-8B-Instruct", device="cuda:0")
+```
+
+Multi-GPU sharding (`device_map="auto"`) is not supported; one process drives
+one device.
+
+#### Low-VRAM GPUs (16GB and similar)
+
+The 8B weights alone are ~16GB in bfloat16, so a full-song run needs more
+than a 16GB card holds. Enable weight-only quantization with the `quant`
+extra (combine it with your platform extra):
+
+```bash
+pip install --extra-index-url https://download.pytorch.org/whl/rocm10.0 -e ".[rocm,quant]"
+MOSS_MUSIC_QUANT=int8 python infer.py
+```
+
+`int8` halves the weights to ~8GB with a small quality cost; `int4` (~4.5GB)
+is also accepted via `MOSS_MUSIC_QUANT=int4` but degrades quality noticeably.
+The same flag works for the library (`MossMusicHFInference(..., quant="int8")`)
+and the Gradio app (env var only). If the card is still tight, also shorten
+the input (e.g. first 60s: `ffmpeg -i song.mp3 -t 60 excerpt.mp3`) and lower
+`max_new_tokens` for the smoke test.
+
+Still OOM (out-of-memory) after quantization? Cap GPU memory and spill the
+overflow to RAM — still one GPU plus CPU spill, not multi-GPU:
+
+```bash
+MOSS_MUSIC_QUANT=int8 MOSS_MUSIC_MAX_GPU_GB=12 python infer.py
+```
+
+This switches loading to `device_map="auto"` with `max_memory={0: "12GB",
+"cpu": ...}`. `MOSS_MUSIC_MAX_CPU_GB` caps the spill (defaults to host RAM
+minus 2GB).
+
+##### Library use
+
+```python
+MossMusicHFInference(..., quant="int8", max_gpu_gb=12)
+```
+
+Spilling costs speed but not quality. CUDA-only for now
+(covers NVIDIA and ROCm); on other devices the cap is ignored.
+
+##### Excessive logs
+
+During quantization the message `will be cast from torch.bfloat16 to float16` could be repeated excessively. It is bitsandbytes telling you LLM.int8() computes in fp16; it's harmless and expected because bf16 is used for compute.
+
+Quiet it with:
+
+```bash
+MOSS_MUSIC_LOG_LEVEL=ERROR python infer.py
+```
+
+Python code: `MossMusicHFInference(..., log_level="ERROR")`.
+
+#### ffmpeg (mandatory system dependency)
+
+Audio decoding (MP3 input, `app.py` media conversion) requires an `ffmpeg`
+binary on `PATH` — it is never bundled with the wheel. Install it, then check:
+
+```bash
+# conda / Ubuntu-Debian / macOS / Windows (pick one)
+conda install -c conda-forge "ffmpeg=7" -y
+# sudo apt install ffmpeg
+# brew install ffmpeg
+# winget install ffmpeg
+ffmpeg -version
+```
+
+#### soundfile / libsndfile (sglang only — not needed for core)
+
+Core `moss-music` does **not** need `soundfile`/`libsndfile`. They are only
+required by the vendored `sglang/` serving tree, which is not part of the
+wheel. If you run `sglang` from this checkout, install `soundfile`
+(`pip install soundfile`) plus the system library (`apt install libsndfile1` /
+`conda install -c conda-forge libsndfile` / `brew install libsndfile`).
+
+#### Building a local wheel
+
+```bash
+pip install build
+python -m build --wheel
+pip install dist/moss_music-*.whl[rocm]  # plus the matching --extra-index-url
+```
+
+The `[rocm]` extra above is optional: the bare `pip install
+dist/moss_music-*.whl` pulls no torch, so you can install the torch stack
+separately first — see [Installing torch
+manually](#installing-torch-manually-without-extras).
+
+Full procedure (prerequisites, per-accelerator wheel installs, verification,
+troubleshooting) is in [BUILD.md](BUILD.md).
 
 ### SGLang Serving
 
@@ -385,7 +554,17 @@ python app.py
 
 The server address and port can be overridden via the
 `MOSS_MUSIC_SERVER_NAME` and `MOSS_MUSIC_SERVER_PORT` environment variables,
-and the default model ID via `MOSS_MUSIC_MODEL_ID`.
+the default model ID via `MOSS_MUSIC_MODEL_ID`, and the device via
+`MOSS_MUSIC_DEVICE` (see [Selecting the device](#selecting-the-device)).
+Quantization is also available to the Gradio app through the same
+environment variables as the library — `MOSS_MUSIC_QUANT=int8` (requires the
+`quant` extra), `MOSS_MUSIC_MAX_GPU_GB` / `MOSS_MUSIC_MAX_CPU_GB`, and
+`MOSS_MUSIC_LOG_LEVEL` (see [Low-VRAM
+GPUs](#low-vram-gpus-16gb-and-similar)):
+
+```bash
+MOSS_MUSIC_QUANT=int8 MOSS_MUSIC_MAX_GPU_GB=12 python app.py
+```
 
 ## More Information
 

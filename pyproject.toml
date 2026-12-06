@@ -13,32 +13,61 @@ authors = [{ name = "OpenMOSS" }]
 dependencies = [
   "safetensors>=0.4.0",
   "numpy>=2.0",
-  "soundfile>=0.12.0",
   "tiktoken>=0.12.0",
   "einops>=0.8.0",
   "scipy>=1.12.0",
-  "tqdm>=4.60.0",
+  "tqdm>=4.70.1",
   "packaging",
-  "gradio",
   "requests",
+  "transformers>=5,<6",
 ]
 
 [project.optional-dependencies]
+# Platform torch stacks. pip cannot switch package indexes from inside an
+# extra, so each extra is installed together with its --extra-index-url;
+# see README.md / BUILD.md for the exact commands. The ROCm index ships no
+# torchcodec build, so the audio decode with the rocm extra has none falls
+# back to ffmpeg.
+nvidia = [
+  "accelerate",
+  "torch",
+  "torchaudio",
+  "torchcodec",
+]
+rocm = [
+  "accelerate",
+  "torch",
+  "torchaudio",
+]
+xpu = [
+  "accelerate",
+  "torch",
+  "torchaudio",
+  "torchcodec-xpu",
+]
+cpu = [
+  "accelerate",
+  "torch",
+  "torchaudio",
+]
+
+# Weight-only quantization via bitsandbytes (any accelerator + CPU); combine
+# with a platform extra, e.g. .[rocm,quant]. Lets 8B weights fit ~16GB GPUs.
+quant = ["bitsandbytes>=0.50.2"]
+
+# Optional NVIDIA-only attention kernel; install alongside the nvidia extra.
 flash-attn = ["flash-attn"]
 
-torch-runtime = [
-  "accelerate",
-  "torch==2.9.1+cu128",
-  "torchaudio==2.9.1+cu128",
-  "torchcodec==0.9.*",
-  "transformers==4.57.1",
-]
+# Gradio demo app (app.py).
+demo = ["gradio"]
 
 [project.urls]
 Homepage = "https://github.com/OpenMOSS/MOSS-Music"
 Repository = "https://github.com/OpenMOSS/MOSS-Music"
 
-[tool.setuptools]
+[[tool.mypy.overrides]]
+module = "torchaudio.*"
+ignore_missing_imports = true
 
 [tool.setuptools.packages.find]
-include = ["src", "src.*"]
+include = ["moss_music", "moss_music.*"]

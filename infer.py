@@ -1,8 +1,17 @@
 import torch
 
-from src.audio_io import load_audio
-from src.modeling_moss_music import MossMusicModel
-from src.processing_moss_music import MossMusicProcessor
+from moss_music.audio_io import load_audio
+from moss_music.hf_inference import (
+    configure_logging,
+    read_env_device,
+    resolve_attn_implementation,
+    resolve_device,
+    resolve_device_map,
+    resolve_dtype,
+    resolve_quantization_config,
+)
+from moss_music.modeling_moss_music import MossMusicModel
+from moss_music.processing_moss_music import MossMusicProcessor
 
 
 MODEL_PATH = "./weights/MOSS-Music-8B-Instruct"
@@ -13,11 +22,17 @@ TOP_K = 50
 
 
 def main():
+    configure_logging()
+    device = read_env_device() or resolve_device()
+    device_map, max_memory = resolve_device_map(device)
     model = MossMusicModel.from_pretrained(
         MODEL_PATH,
         trust_remote_code=True,
-        torch_dtype="auto",
-        device_map="cuda:0",
+        dtype=resolve_dtype(device),
+        device_map=device_map,
+        max_memory=max_memory,
+        attn_implementation=resolve_attn_implementation(device),
+        quantization_config=resolve_quantization_config(),
     )
     model.eval()
 
@@ -27,12 +42,14 @@ def main():
         enable_time_marker=True,
     )
 
-    raw_audio = load_audio(AUDIO_PATH, sample_rate=processor.config.mel_sr)
+    raw_audio = load_audio(
+        AUDIO_PATH, sample_rate=processor.config.mel_sr, device=device
+    )
 
-    prompt = "转录出这首歌的歌词"
+    prompt = "Transcribe the lyrics of this song" # 转录出这首歌的歌词
     inputs = processor(text=prompt, audios=[raw_audio], return_tensors="pt")
 
-    inputs = inputs.to(model.device)
+    inputs = inputs.to(device)
     if inputs.get("audio_data") is not None:
         inputs["audio_data"] = inputs["audio_data"].to(model.dtype)
 

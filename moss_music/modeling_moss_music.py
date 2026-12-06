@@ -1,18 +1,21 @@
+import math
 import typing
 from typing import Any, List, Optional, Tuple, Union
-import math
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from transformers.generation.utils import GenerationMixin
-from transformers.modeling_outputs import BaseModelOutputWithPast, CausalLMOutputWithPast
+from transformers.modeling_outputs import (BaseModelOutputWithPast,
+                                           CausalLMOutputWithPast)
 from transformers.modeling_utils import PreTrainedModel
-from transformers.models.qwen3.modeling_qwen3 import Qwen3DecoderLayer, Qwen3Model
+from transformers.models.qwen3.modeling_qwen3 import (Qwen3DecoderLayer,
+                                                      Qwen3Model)
 from transformers.models.whisper.modeling_whisper import WhisperEncoderLayer
 from transformers.utils.auto_docstring import auto_docstring
 
-from moss_music.configuration_moss_music import MossMusicConfig, MossMusicEncoderConfig
+from moss_music.configuration_moss_music import (MossMusicConfig,
+                                                 MossMusicEncoderConfig)
 
 
 class SinusoidsPositionEmbedding(nn.Module):
@@ -77,8 +80,14 @@ class MossMusicEncoder(nn.Module):
         self.embed_positions = SinusoidsPositionEmbedding(
             config.max_source_positions, config.d_model
         )
+        # NOTE: v5 made WhisperConfig a strict dataclass without our fields,
+        # so our config is passed through intentionally — runtime-verified;
+        # converting would silently change the attention backend
         self.layers = nn.ModuleList(
-            [WhisperEncoderLayer(config) for _ in range(config.encoder_layers)]
+            [
+                WhisperEncoderLayer(config)  # type: ignore[arg-type]
+                for _ in range(config.encoder_layers)
+            ]
         )
         self.layer_norm = nn.LayerNorm(config.d_model, eps=config.layer_norm_eps)
         self.out_proj = (

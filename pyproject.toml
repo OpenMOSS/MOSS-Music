@@ -65,5 +65,9 @@ demo = ["gradio"]
 Homepage = "https://github.com/OpenMOSS/MOSS-Music"
 Repository = "https://github.com/OpenMOSS/MOSS-Music"
 
+[[tool.mypy.overrides]]
+module = "torchaudio.*"
+ignore_missing_imports = true
+
 [tool.setuptools.packages.find]
 include = ["moss_music", "moss_music.*"]

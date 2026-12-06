@@ -22,7 +22,7 @@ class MelConfig:
     use_whisper_feature_extractor: bool = True
 
 
-def load_chat_template(template_path: str, mossflux_path: str = None) -> List:
+def load_chat_template(template_path: str, mossflux_path: Optional[str] = None) -> List:
     if mossflux_path is None:
         template_dir = os.path.dirname(os.path.abspath(template_path))
         current = template_dir
@@ -38,6 +38,10 @@ def load_chat_template(template_path: str, mossflux_path: str = None) -> List:
         sys.path.insert(0, mossflux_path)
 
     spec = importlib.util.spec_from_file_location("chat_template_module", template_path)
+    
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Could not load chat template spec from {template_path!r}")
+    
     module = importlib.util.module_from_spec(spec)
     sys.modules["chat_template_module"] = module
     spec.loader.exec_module(module)
@@ -73,7 +77,7 @@ class MossMusicProcessor:
         self.chat_template = (
             None if template_path is None else load_chat_template(template_path)
         )
-        self.custom_texts = {}
+        self.custom_texts: dict[str, str] = {}
         self.enable_time_marker = bool(enable_time_marker)
         self.config = mel_config or MelConfig()
         self._whisper_feature_extractor = None
@@ -127,7 +131,13 @@ class MossMusicProcessor:
     @classmethod
     def from_pretrained(cls, pretrained_model_name_or_path, **kwargs):
         tokenizer_kwargs = {}
-        for key in ["cache_dir", "revision", "token", "local_files_only"]:
+        for key in [
+            "cache_dir",
+            "revision",
+            "token",
+            "local_files_only",
+            "trust_remote_code",
+        ]:
             if key in kwargs:
                 tokenizer_kwargs[key] = kwargs[key]
 
@@ -392,7 +402,7 @@ class MossMusicProcessor:
             "input_ids": input_ids_tensor,
             "attention_mask": attention_mask_tensor,
         }
-        if audio_batch is not None:
+        if audio_batch is not None and seqlens_tensor is not None:
             data["audio_data"] = audio_batch
             data["audio_data_seqlens"] = seqlens_tensor
         return BatchEncoding(data=data, tensor_type=return_tensors)

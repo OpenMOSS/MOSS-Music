@@ -11,7 +11,12 @@ from typing import Any
 import gradio as gr
 import requests
 
-from src.hf_inference import MossMusicHFInference, read_env_model_id, resolve_device
+from moss_music.hf_inference import (
+    MossMusicHFInference,
+    read_env_device,
+    read_env_model_id,
+    resolve_device,
+)
 
 TITLE = "MOSS-Music Demo"
 
@@ -32,7 +37,7 @@ def get_inference(model_name_or_path: str, device: str) -> MossMusicHFInference:
     return MossMusicHFInference(
         model_name_or_path=model_name_or_path,
         device=device,
-        torch_dtype="auto",
+        dtype="auto",
         enable_time_marker=True,
     )
 
@@ -178,7 +183,7 @@ def run_inference(
     temperature: float,
     top_p: float,
     top_k: int,
-):
+) -> tuple[str, str]:
     prompt = (question or "").strip() or DEFAULT_QUESTION
     media_path = resolve_media_path(audio_path, video_path)
     backend = read_backend()
@@ -202,7 +207,7 @@ def run_inference(
                 )
             else:
                 model_name_or_path = read_env_model_id()
-                device = resolve_device()
+                device = read_env_device() or resolve_device()
                 try:
                     inference = get_inference(model_name_or_path, device)
                 except Exception as exc:  # pragma: no cover
@@ -211,7 +216,7 @@ def run_inference(
                         f"Hugging Face download status.\n{exc}"
                     ) from exc
 
-                answer = inference.generate(
+                answer: str = inference.generate(
                     question=prompt,
                     audio_path=prepared_audio_path,
                     max_new_tokens=max_new_tokens,

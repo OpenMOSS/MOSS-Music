@@ -1,3 +1,4 @@
+import typing
 from typing import Any, List, Optional, Tuple, Union
 import math
 
@@ -11,23 +12,30 @@ from transformers.models.qwen3.modeling_qwen3 import Qwen3DecoderLayer, Qwen3Mod
 from transformers.models.whisper.modeling_whisper import WhisperEncoderLayer
 from transformers.utils.auto_docstring import auto_docstring
 
-from src.configuration_moss_music import MossMusicConfig, MossMusicEncoderConfig
+from moss_music.configuration_moss_music import MossMusicConfig, MossMusicEncoderConfig
 
 
 class SinusoidsPositionEmbedding(nn.Module):
     def __init__(self, num_positions: int, embedding_dim: int):
         super().__init__()
-        max_timescale = 10000.0
-        log_timescale_increment = math.log(max_timescale) / (embedding_dim // 2 - 1)
+        self.max_timescale = 10000.0
+        self.num_freqs = embedding_dim // 2
         inv_timescales = torch.exp(
-            -log_timescale_increment * torch.arange(embedding_dim // 2).float()
+            -math.log(self.max_timescale) / (self.num_freqs - 1)
+            * torch.arange(self.num_freqs).float()
         )
         self.register_buffer("inv_timescales", inv_timescales, persistent=False)
 
     def forward(self, seq_len: int, device: torch.device):
-        scaled_time = torch.arange(
-            seq_len, device=device, dtype=self.inv_timescales.dtype
-        ).unsqueeze(1) * self.inv_timescales.unsqueeze(0)
+        # Recompute deterministically instead of reading the stored buffer:
+        # checkpoints persist it in bf16 and loader dtype-casting can mangle
+        # it into NaNs (seen with transformers>=5 + torch_dtype=bf16), which
+        # poisons every encoder output and surfaces as NaN logits at sampling.
+        inv = torch.exp(
+            -math.log(self.max_timescale) / (self.num_freqs - 1)
+            * torch.arange(self.num_freqs, device=device).float()
+        )
+        scaled_time = torch.arange(seq_len, device=device).unsqueeze(1) * inv.unsqueeze(0)
         sin_emb = torch.sin(scaled_time)
         cos_emb = torch.cos(scaled_time)
         pos_emb = torch.cat([sin_emb, cos_emb], dim=1)
@@ -145,12 +153,8 @@ class MossMusicEncoder(nn.Module):
             self.deepstack_encoder_layer_indexes
         )
         for layer_idx, layer in enumerate(self.layers):
-            x = layer(
-                x,
-                attention_mask,
-                layer_head_mask=None,
-                output_attentions=False,
-            )[0]
+            # transformers v5 WhisperEncoderLayer returns a plain tensor.
+            x = layer(x, attention_mask)
             capture_idx = self._deepstack_capture_map.get(layer_idx)
             if capture_idx is not None:
                 deepstack_hidden_states[capture_idx] = x
@@ -321,7 +325,7 @@ class MossMusicPreTrainedModel(PreTrainedModel):
     base_model_prefix = ""
     supports_gradient_checkpointing = True
     _no_split_modules = ["Qwen3DecoderLayer"]
-    _skip_keys_device_placement = ["past_key_values"]
+    _skip_keys_device_placement = ["cache"]
     _supports_flash_attn = True
     _supports_sdpa = True
     _supports_flex_attn = True
@@ -333,7 +337,7 @@ class MossMusicPreTrainedModel(PreTrainedModel):
 
 class MossMusicModel(MossMusicPreTrainedModel, GenerationMixin):
     config_class = MossMusicConfig
-    _tied_weights_keys: List[str] = []
+    # _tied_weights_keys: dict[str, str] = {}
 
     def __init__(self, config: MossMusicConfig):
         super().__init__(config)
@@ -449,10 +453,9 @@ class MossMusicModel(MossMusicPreTrainedModel, GenerationMixin):
 
     def forward(
         self,
-        input_ids: torch.LongTensor = None,
+        input_ids: Optional[torch.LongTensor] = None,
         attention_mask: Optional[torch.Tensor] = None,
         position_ids: Optional[torch.LongTensor] = None,
-        past_key_values: Optional[List[torch.FloatTensor]] = None,
         inputs_embeds: Optional[torch.FloatTensor] = None,
         labels: Optional[torch.LongTensor] = None,
         use_cache: Optional[bool] = None,
@@ -463,8 +466,10 @@ class MossMusicModel(MossMusicPreTrainedModel, GenerationMixin):
         audio_data_seqlens: Optional[torch.Tensor] = None,
         audio_input_mask: Optional[torch.Tensor] = None,
         cache_position: Optional[torch.LongTensor] = None,
+        cache: Optional[Any] = None,
         **kwargs: Any,
     ) -> Union[Tuple, CausalLMOutputWithPast]:
+        # transformers v5 passes the KV cache as `cache`.
         output_attentions = (
             output_attentions if output_attentions is not None else self.config.output_attentions
         )
@@ -495,9 +500,10 @@ class MossMusicModel(MossMusicPreTrainedModel, GenerationMixin):
                     f"but audio_embeds has length {int(audio_embeds.shape[1])}."
                 )
 
-            mask_expanded = audio_input_mask.unsqueeze(-1).expand_as(inputs_embeds)
-            inputs_embeds = inputs_embeds.clone()
-            inputs_embeds.masked_scatter_(mask_expanded, audio_embeds)
+            if inputs_embeds is not None:
+                mask_expanded = audio_input_mask.unsqueeze(-1).expand_as(inputs_embeds)
+                inputs_embeds = typing.cast(torch.FloatTensor, inputs_embeds.clone())
+                inputs_embeds.masked_scatter_(mask_expanded, audio_embeds)
 
             if deepstack is not None and len(self.deepstack_audio_merger_list) > 0:
                 deepstack_audio_embeds = []
@@ -524,7 +530,7 @@ class MossMusicModel(MossMusicPreTrainedModel, GenerationMixin):
                 input_ids=None,
                 attention_mask=attention_mask,
                 position_ids=position_ids,
-                past_key_values=past_key_values,
+                cache=cache,
                 inputs_embeds=inputs_embeds,
                 use_cache=use_cache,
                 output_attentions=output_attentions,
@@ -554,10 +560,11 @@ class MossMusicModel(MossMusicPreTrainedModel, GenerationMixin):
             output = (logits,) + outputs[1:]
             return ((loss,) + output) if loss is not None else output
 
+        # Return the UPDATED cache from the language model.
         return CausalLMOutputWithPast(
             loss=loss,
             logits=logits,
-            past_key_values=outputs.past_key_values,
+            cache=outputs.cache,
             hidden_states=outputs.hidden_states,
             attentions=outputs.attentions,
         )
@@ -565,33 +572,49 @@ class MossMusicModel(MossMusicPreTrainedModel, GenerationMixin):
     def prepare_inputs_for_generation(
         self,
         input_ids,
-        past_key_values=None,
+        cache=None,
         attention_mask=None,
         inputs_embeds=None,
         cache_position=None,
         **kwargs,
     ):
+        # transformers v5 passes the KV cache as `cache`.
         position_ids = kwargs.get("position_ids", None)
-        if cache_position is not None and cache_position[0] > 0:
+        audio_data = kwargs.get("audio_data", None)
+        audio_input_mask = kwargs.get("audio_input_mask", None)
+        audio_data_seqlens = kwargs.get("audio_data_seqlens", None)
+        # Decode step <=> only the newest token is forwarded and the (prefill)
+        # audio inputs must be dropped. Detect it via cache_position, which
+        # generate() builds for remote-code models whose forward accepts it
+        # (ours does); the length comparison is a backup for callers that do
+        # not provide cache_position. On a decode step input_ids has grown past
+        # the prefill audio mask.
+        if cache_position is not None and torch.as_tensor(cache_position[0]).item() > 0:
+            is_decode_step = True
+        elif (
+            cache is not None
+            and audio_input_mask is not None
+            and input_ids.shape[1] > audio_input_mask.shape[1]
+        ):
+            is_decode_step = True
+        else:
+            is_decode_step = False
+        if is_decode_step:
             input_ids = input_ids[:, -1:]
             if position_ids is not None:
                 position_ids = position_ids[:, -1:]
             audio_data = None
             audio_input_mask = None
             audio_data_seqlens = None
-        else:
-            audio_data = kwargs.get("audio_data", None)
-            audio_input_mask = kwargs.get("audio_input_mask", None)
-            audio_data_seqlens = kwargs.get("audio_data_seqlens", None)
 
-        if inputs_embeds is not None and past_key_values is None:
+        if inputs_embeds is not None and cache is None:
             model_inputs = {"inputs_embeds": inputs_embeds}
         else:
             model_inputs = {"input_ids": input_ids}
 
         model_inputs.update(
             {
-                "past_key_values": past_key_values,
+                "cache": cache,
                 "use_cache": kwargs.get("use_cache"),
                 "attention_mask": attention_mask,
                 "position_ids": position_ids,

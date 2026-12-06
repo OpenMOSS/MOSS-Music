@@ -21,7 +21,7 @@ class MossMusicEncoderConfig:
     activation_dropout: float = 0.0
     activation_function: str = "gelu"
     layer_norm_eps: float = 1e-5
-    _attn_implementation: str = "eager"
+    _attn_implementation: str = "sdpa"
     pretrained_path: str = ""
 
     n_window: int = 200

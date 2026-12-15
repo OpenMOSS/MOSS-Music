@@ -76,6 +76,15 @@ class MossMusicProcessor:
         self.custom_texts = {}
         self.enable_time_marker = bool(enable_time_marker)
         self.config = mel_config or MelConfig()
+        if not bool(self.config.use_whisper_feature_extractor):
+            # _extract_mel only implements the Whisper log-mel frontend, so this
+            # flag used to fail later with UnboundLocalError on `mel` inside the
+            # first audio batch instead of at construction time.
+            raise ValueError(
+                "MelConfig(use_whisper_feature_extractor=False) is not supported: "
+                "the mel frontend is the Whisper log-mel extractor. Leave the flag "
+                "at its default (True)."
+            )
         self._whisper_feature_extractor = None
 
         alias_map = {
@@ -212,13 +221,12 @@ class MossMusicProcessor:
         if wav.dim() == 1:
             wav = wav.unsqueeze(0)
 
-        if bool(getattr(self.config, "use_whisper_feature_extractor", False)):
-            fe = self._get_whisper_feature_extractor()
-            wav_np = wav.detach().to("cpu", torch.float32).contiguous().numpy()
-            if wav_np.ndim == 2:
-                wav_np = wav_np[0]
-            feats = fe._np_extract_fbank_features(wav_np[None, ...], device="cpu")
-            mel = torch.from_numpy(feats[0])
+        fe = self._get_whisper_feature_extractor()
+        wav_np = wav.detach().to("cpu", torch.float32).contiguous().numpy()
+        if wav_np.ndim == 2:
+            wav_np = wav_np[0]
+        feats = fe._np_extract_fbank_features(wav_np[None, ...], device="cpu")
+        mel = torch.from_numpy(feats[0])
 
         return mel.to(dtype=self.config.mel_dtype)
 
